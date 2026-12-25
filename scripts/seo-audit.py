@@ -6,7 +6,7 @@ Run from the repo root:  python3 scripts/seo-audit.py [--live | --selftest]
 Local checks (always run, no network):
   - sitemap.xml is well-formed, has no duplicate <loc> entries, and every
     <loc> is https, apex-host, trailing-slash, and maps to a page in the repo
-  - every page in the repo appears in the sitemap (except 404.html)
+  - every page in the repo appears in the sitemap (except 404.html and the classes redirect)
   - every HTML page has exactly one <link rel="canonical">, absolute,
     https, apex-host, trailing-slash, self-referential, matching og:url
   - no page carries a noindex robots meta
@@ -81,7 +81,7 @@ def pages():
         rel = f.relative_to(ROOT)
         if rel.parts[0] in (".git", "scripts", "_brand", "assets"):
             continue
-        if rel.name == "404.html":
+        if rel.name == "404.html" or rel.as_posix() == "classes/index.html":
             continue
         if rel.name == "index.html":
             parent = "/".join(rel.parts[:-1])
@@ -426,7 +426,7 @@ def pages_of(root):
         rel = f.relative_to(root)
         if rel.parts[0] in (".git", "scripts", "_brand", "assets"):
             continue
-        if rel.name == "404.html":
+        if rel.name == "404.html" or rel.as_posix() == "classes/index.html":
             continue
         out.append(f)
     return out
@@ -473,6 +473,19 @@ def selftest():
     return 0 if ok else 1
 
 
+def check_classes_redirect(page_map):
+    f = ROOT / "classes" / "index.html"
+    if not f.exists():
+        fail("classes redirect is missing")
+        return
+    s = f.read_text(encoding="utf-8-sig")
+    required = ('http-equiv="refresh"', 'content="0; url=/studio/"', 'href="https://elizabethzab.art/studio/"', 'href="/studio/"')
+    if "/studio/" not in page_map or not all(x in s for x in required):
+        fail("classes redirect does not point to studio")
+    for source in list(page_map.values()) + [ROOT / "404.html", ROOT / "llms.txt"]:
+        if "/classes" in source.read_text(encoding="utf-8-sig"):
+            fail(f"{source}: link to retired classes route")
+
 def main():
     if "--selftest" in sys.argv:
         sys.exit(selftest())
@@ -480,6 +493,7 @@ def main():
     locs = check_sitemap(page_map)
     check_heads(page_map)
     check_links(page_map)
+    check_classes_redirect(page_map)
     check_deleted_route(page_map)
     check_event_wording(page_map)
     check_jsonld(page_map)
